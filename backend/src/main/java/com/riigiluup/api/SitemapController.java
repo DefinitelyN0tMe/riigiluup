@@ -31,6 +31,13 @@ public class SitemapController {
             "/speeches", "/analytics", "/compare", "/data-status", "/methodology",
             "/methodology/participation", "/methodology/alignment", "/methodology/agreement",
             "/methodology/analytics", "/sources", "/about", "/corrections", "/privacy", "/terms");
+    /** Languages besides Estonian, served at ?lng=; must match CrawlerLang. */
+    private static final List<String> TRANSLATED_LANGS = List.of("ru", "en");
+    /** Top-level pages that exist in Russian and English for crawlers (see OgShellController). */
+    private static final Set<String> TRANSLATED_TOP_LEVEL = Set.of(
+            "/", "/politicians", "/analytics", "/data-status", "/methodology",
+            "/methodology/participation", "/methodology/alignment", "/methodology/agreement",
+            "/methodology/analytics", "/sources", "/about", "/corrections", "/privacy", "/terms");
     private static final Set<GroupType> COMMITTEE_TYPES =
             Set.of(GroupType.STANDING_COMMITTEE, GroupType.SPECIAL_COMMITTEE);
     private static final Set<GroupType> GROUP_TYPES =
@@ -67,9 +74,16 @@ public class SitemapController {
         sb.append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
 
         TOP_LEVEL.forEach(p -> loc(sb, p));
+        // Russian and English versions (?lng=ru / ?lng=en) of the pages that have full translations.
+        for (String lng : TRANSLATED_LANGS) {
+            for (String p : TOP_LEVEL) if (TRANSLATED_TOP_LEVEL.contains(p)) loc(sb, p + "?lng=" + lng);
+        }
         // <lastmod> tells crawlers which of the ~12k pages actually changed, so new and updated
         // votes, bills and profiles get re-crawled first instead of waiting their turn.
-        for (Object[] r : memberRepo.findSlugsWithLastVoteForSitemap()) loc(sb, "/politicians/" + r[0], r[1]);
+        for (Object[] r : memberRepo.findSlugsWithLastVoteForSitemap()) {
+            loc(sb, "/politicians/" + r[0], r[1]);
+            for (String lng : TRANSLATED_LANGS) loc(sb, "/politicians/" + r[0] + "?lng=" + lng, r[1]);
+        }
         for (Object[] r : voteRepo.findIdsWithDateForSitemap()) loc(sb, "/votes/" + r[0], r[1]);
         for (Object[] r : itemRepo.findIdsWithUpdatedForSitemap()) loc(sb, "/legislation/" + r[0], r[1]);
         for (Object[] r : initiativeRepo.findIdsWithLastEventForSitemap()) loc(sb, "/initiatives/" + r[0], r[1]);

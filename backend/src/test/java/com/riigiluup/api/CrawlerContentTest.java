@@ -169,4 +169,82 @@ class CrawlerContentTest {
                 .doesNotContain("{{count}}")
                 .doesNotContain("<avalik>");
     }
+
+    @Test
+    void languageFromQueryParameterDefaultsToEstonian() {
+        assertThat(CrawlerLang.of(null)).isEqualTo(CrawlerLang.ET);
+        assertThat(CrawlerLang.of("RU")).isEqualTo(CrawlerLang.RU);
+        assertThat(CrawlerLang.of("en")).isEqualTo(CrawlerLang.EN);
+        assertThat(CrawlerLang.of("de")).isEqualTo(CrawlerLang.ET);
+        assertThat(CrawlerLang.ET.url("/analytics")).isEqualTo("https://riigiluup.ee/analytics");
+        assertThat(CrawlerLang.RU.url("/")).isEqualTo("https://riigiluup.ee/?lng=ru");
+    }
+
+    @Test
+    void translatedHubPagesKeepFiguresLinkInTheirLanguageAndEscape() {
+        var mps = java.util.List.of(
+                new CrawlerContent.MpLink("jaak-aab", "Jaak Aab", "Eesti Keskerakonna fraktsioon"),
+                new CrawlerContent.MpLink("a-b", "A <b>", "Fraktsiooni mittekuuluvad Riigikogu liikmed"));
+        CrawlerContent.Page ru = CrawlerContentTranslated.politiciansList(mps, CrawlerLang.RU);
+        assertThat(ru.bodyHtml())
+                .contains("<article lang=\"ru\"><h1>Депутаты Рийгикогу</h1>")
+                .contains("Депутатов в нынешнем составе Рийгикогу: 2.")
+                .contains("href=\"https://riigiluup.ee/politicians/jaak-aab?lng=ru\"")
+                .contains("(Eesti Keskerakonna fraktsioon)")
+                .contains("(Депутаты вне фракций)")
+                .contains("A &lt;b&gt;")
+                .contains("приводятся на эстонском языке")
+                .doesNotContain("<b>").doesNotContain("saadikut");
+        CrawlerContent.Page en = CrawlerContentTranslated.politiciansList(mps, CrawlerLang.EN);
+        assertThat(en.bodyHtml()).contains("Members of the current Riigikogu: 2.")
+                .contains("/politicians/a-b?lng=en").contains("(MPs not in any parliamentary group)");
+        assertThat(en.title()).isEqualTo("MPs — Riigiluup");
+
+        CrawlerContent.Page home = CrawlerContentTranslated.home(
+                java.util.List.of(new CrawlerContent.NamedCount("Eesti Reformierakonna fraktsioon", 36)), 101,
+                java.util.List.of(), java.util.List.of(), CrawlerLang.RU);
+        assertThat(home.bodyHtml()).contains("Депутатов в нынешнем составе: 101.")
+                .contains("Eesti Reformierakonna fraktsioon: 36")
+                .contains("href=\"https://riigiluup.ee/analytics?lng=ru\"")
+                .contains("href=\"https://riigiluup.ee/legislation\"");
+        assertThat(home.title()).isEqualTo("Прозрачность Рийгикогу — Riigiluup");
+    }
+
+    @Test
+    void translatedAnalyticsUsesSameNumbersAndLocalSeparators() {
+        var latency = new com.riigiluup.analytics.AnalyticsDto.ResponseLatencyBoard(java.util.List.of(
+                new com.riigiluup.analytics.AnalyticsDto.ResponseLatencyItem("Kristen Michal", "peaminister Kristen Michal",
+                        153, 128, 44, 47.0, 8)),
+                java.time.LocalDate.of(2023, 4, 10), Instant.now());
+        var agreement = new com.riigiluup.analytics.AnalyticsDto.FactionAgreementMatrix(
+                java.util.List.of(
+                        new com.riigiluup.analytics.AnalyticsDto.FactionCell("1", "F1", "Reform", "x", 36),
+                        new com.riigiluup.analytics.AnalyticsDto.FactionCell("2", "F2", "Sõltumatud", "x", 20)),
+                java.util.List.of(java.util.List.of(1.0, 0.1994), java.util.List.of(0.1994, 1.0)),
+                java.util.List.of(java.util.List.of(10, 1389), java.util.List.of(1389, 10)),
+                1638, Instant.now());
+        var data = new CrawlerContent.AnalyticsData(latency, agreement, null, null, null, null, null, null, null, null);
+
+        CrawlerContent.Page ru = CrawlerContentTranslated.analytics(data, CrawlerLang.RU);
+        assertThat(ru.bodyHtml())
+                .contains("XIV. Кто отвечает в срок")
+                .contains("Kristen Michal (peaminister): вопросов 153, в срок 34%, медиана ответа 47 дн., просрочено сейчас: 8")
+                .contains("(с 10.04.2023)")
+                .contains("Reform и Вне фракции: 20% (голосований: 1389)")
+                .doesNotContain("null").doesNotContain("XI. ");
+        CrawlerContent.Page en = CrawlerContentTranslated.analytics(data, CrawlerLang.EN);
+        assertThat(en.bodyHtml())
+                .contains("Kristen Michal (peaminister): questions 153, on time 34%, median answer time 47 days, overdue now: 8")
+                .contains("Reform and Unaffiliated: 20% (votes: 1389)");
+    }
+
+    @Test
+    void languageLinksPointToTheOtherTwoVersions() {
+        String body = OgShellController.withLanguageLinks("<main><p>x</p></main>", "/analytics", CrawlerLang.RU);
+        assertThat(body)
+                .contains("<a href=\"https://riigiluup.ee/analytics\" hreflang=\"et\">Eesti keeles</a>")
+                .contains("<a href=\"https://riigiluup.ee/analytics?lng=en\" hreflang=\"en\">In English</a>")
+                .doesNotContain("lng=ru")
+                .endsWith("</p></main>");
+    }
 }

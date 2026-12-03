@@ -709,18 +709,18 @@ final class CrawlerContent {
 
     private static final Locale ET = Locale.forLanguageTag("et");
 
-    private static Double cell(List<List<Double>> m, int i, int j) {
+    static Double cell(List<List<Double>> m, int i, int j) {
         if (i >= m.size() || m.get(i) == null || j >= m.get(i).size()) return null;
         return m.get(i).get(j);
     }
 
-    private static Integer intCell(List<List<Integer>> m, int i, int j) {
+    static Integer intCell(List<List<Integer>> m, int i, int j) {
         if (i >= m.size() || m.get(i) == null || j >= m.get(i).size()) return null;
         return m.get(i).get(j);
     }
 
     /** "2026-06-17T21:10:51.860Z" -> "18.06.2026 00:10" (Tallinn); anything unparseable is shown as is. */
-    private static String localStamp(String iso) {
+    static String localStamp(String iso) {
         if (iso == null) return "";
         try {
             return DATE_TIME.format(java.time.Instant.parse(iso).atZone(TALLINN));
@@ -740,10 +740,16 @@ final class CrawlerContent {
      * order; nested groups are walked depth-first. Pure UI chrome keys are skipped.
      */
     static Page textPage(String title, String description, com.fasterxml.jackson.databind.JsonNode node) {
-        StringBuilder b = new StringBuilder("<article lang=\"et\"><h1>").append(esc(title)).append("</h1>");
+        return textPage(title, description, node, CrawlerLang.ET);
+    }
+
+    /** Same, from the dictionary of the given language (ru.json / en.json for ?lng=ru / ?lng=en). */
+    static Page textPage(String title, String description, com.fasterxml.jackson.databind.JsonNode node, CrawlerLang lang) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(lang.code).append("\"><h1>").append(esc(title)).append("</h1>");
         appendText(b, node, true);
         b.append("</article>");
-        return new Page(title + " — Riigiluup", description, wrap(b), null);
+        return new Page(title + " — Riigiluup", description,
+                lang == CrawlerLang.ET ? wrap(b) : CrawlerContentTranslated.wrap(b, lang), null);
     }
 
     private static final java.util.Set<String> SKIP_KEYS = java.util.Set.of(
@@ -953,7 +959,7 @@ final class CrawlerContent {
         return "<p>Allikas: <a href=\"" + esc(url) + "\">" + esc(label) + "</a></p>";
     }
 
-    private static String li(String alreadyEscapedOrPlain) {
+    static String li(String alreadyEscapedOrPlain) {
         return "<li>" + alreadyEscapedOrPlain + "</li>";
     }
 
@@ -963,11 +969,11 @@ final class CrawlerContent {
         return s + "%";
     }
 
-    private static String capitalize(String s) {
+    static String capitalize(String s) {
         return s == null || s.isEmpty() ? s : Character.toUpperCase(s.charAt(0)) + s.substring(1);
     }
 
-    private static void addIf(List<String> l, String v) {
+    static void addIf(List<String> l, String v) {
         if (v != null && !v.isBlank()) l.add(v);
     }
 
@@ -998,7 +1004,7 @@ final class CrawlerContent {
         return o.append('"').toString();
     }
 
-    private static String jsArr(List<String> items) {
+    static String jsArr(List<String> items) {
         return "[" + String.join(",", items.stream().map(CrawlerContent::js).toList()) + "]";
     }
 }
