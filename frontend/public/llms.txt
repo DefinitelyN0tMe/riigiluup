@@ -4,7 +4,7 @@
 
 Data comes from the Riigikogu open data API (api.riigikogu.ee, CC BY-SA 3.0), rahvaalgatus.ee (citizen initiatives), the Political Parties Financing Surveillance Committee (ERJK), Riigi Teataja (State Gazette), the State Electoral Office (CC BY 4.0), Wikidata, and historical election data 1992-2019 by University of Tartu political scientist Martin Mölder (used with permission). Roll-call votes and plenary stenograms refresh every 6 hours; everything else daily. The current parliament is the XV Riigikogu (2023-2027), 101 seats.
 
-Russian and English versions: add ?lng=ru or ?lng=en to the address. The home page, the MP list, every MP profile, analytics, methodology and the about/sources pages are fully translated (for example https://riigiluup.ee/politicians?lng=ru or https://riigiluup.ee/analytics?lng=en). Names of parties, committees, bills and votes stay in Estonian, as in the official source.
+Russian and English versions: add ?lng=ru or ?lng=en to any address. Every page is available in all three languages (for example https://riigiluup.ee/politicians?lng=ru or https://riigiluup.ee/analytics?lng=en). Names of parties, committees, bills and votes stay in Estonian, as in the official source.
 
 When citing figures, please link the specific page (each MP, bill and vote has its own URL) and, where relevant, the official Riigikogu source linked on that page.
 

@@ -84,34 +84,39 @@ public class OgShellController {
     }
 
     @GetMapping(value = "/votes/{id}", produces = "text/html;charset=UTF-8")
-    public ResponseEntity<String> vote(@PathVariable String id) {
+    public ResponseEntity<String> vote(@PathVariable String id, @RequestParam(value = "lng", required = false) String lng) {
         String path = "/votes/" + id;
+        CrawlerLang lang = CrawlerLang.of(lng);
         UUID uuid = parseUuid(id);
         if (uuid == null) return notFound(path);
         var vote = voteRepo.findById(uuid);
         if (vote.isEmpty()) return notFound(path);
-        return ResponseEntity.ok(rendered(path, () -> {
+        return ResponseEntity.ok(rendered(path, lang, () -> {
             var dto = voteApi.detail(uuid).getBody();
-            return dto == null ? null : CrawlerContent.vote(dto);
+            if (dto == null) return null;
+            return lang == CrawlerLang.ET ? CrawlerContent.vote(dto) : CrawlerContentTranslated.vote(dto, lang);
         }, () -> shell(vote.get().getDescription(), "Nimeline hääletus Riigikogus", path)));
     }
 
     @GetMapping(value = "/legislation/{id}", produces = "text/html;charset=UTF-8")
-    public ResponseEntity<String> legislation(@PathVariable String id) {
+    public ResponseEntity<String> legislation(@PathVariable String id, @RequestParam(value = "lng", required = false) String lng) {
         String path = "/legislation/" + id;
+        CrawlerLang lang = CrawlerLang.of(lng);
         UUID uuid = parseUuid(id);
         if (uuid == null) return notFound(path);
         var item = itemRepo.findById(uuid);
         if (item.isEmpty()) return notFound(path);
-        return ResponseEntity.ok(rendered(path, () -> {
+        return ResponseEntity.ok(rendered(path, lang, () -> {
             var dto = legislationApi.detail(uuid).getBody();
-            return dto == null ? null : CrawlerContent.legislation(dto);
+            if (dto == null) return null;
+            return lang == CrawlerLang.ET ? CrawlerContent.legislation(dto) : CrawlerContentTranslated.legislation(dto, lang);
         }, () -> shell(item.get().getTitle(), "Eelnõu menetlus Riigikogus", path)));
     }
 
     @GetMapping(value = "/initiatives/{id}", produces = "text/html;charset=UTF-8")
-    public ResponseEntity<String> initiative(@PathVariable String id) {
+    public ResponseEntity<String> initiative(@PathVariable String id, @RequestParam(value = "lng", required = false) String lng) {
         String path = "/initiatives/" + id;
+        CrawlerLang lang = CrawlerLang.of(lng);
         Long num;
         try {
             num = Long.valueOf(id);
@@ -120,7 +125,8 @@ public class OgShellController {
         }
         var initiative = initiativeRepo.findById(num);
         if (initiative.isEmpty()) return notFound(path);
-        return ResponseEntity.ok(rendered(path, () -> CrawlerContent.initiative(initiative.get()),
+        return ResponseEntity.ok(rendered(path, lang, () -> lang == CrawlerLang.ET
+                        ? CrawlerContent.initiative(initiative.get()) : CrawlerContentTranslated.initiative(initiative.get(), lang),
                 () -> shell(null, null, path)));
     }
 
@@ -176,15 +182,20 @@ public class OgShellController {
 
     @GetMapping(value = "/legislation", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String legislationList() {
-        return rendered("/legislation", () -> CrawlerContent.billsList(recentBills()),
+    public String legislationList(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/legislation", lang, () -> lang == CrawlerLang.ET
+                        ? CrawlerContent.billsList(recentBills()) : CrawlerContentTranslated.billsList(recentBills(), lang),
                 () -> shell(null, null, "/legislation"));
     }
 
     @GetMapping(value = "/votes", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String votesList() {
-        return rendered("/votes", () -> CrawlerContent.votesList(recentVotes()), () -> shell(null, null, "/votes"));
+    public String votesList(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/votes", lang, () -> lang == CrawlerLang.ET
+                ? CrawlerContent.votesList(recentVotes()) : CrawlerContentTranslated.votesList(recentVotes(), lang),
+                () -> shell(null, null, "/votes"));
     }
 
     @GetMapping(value = "/analytics", produces = "text/html;charset=UTF-8")
@@ -266,37 +277,49 @@ public class OgShellController {
 
     @GetMapping(value = "/committees", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String committeesList() {
-        return rendered("/committees", () -> CrawlerContent.committeesList(committeeService.list()),
+    public String committeesList(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/committees", lang, () -> lang == CrawlerLang.ET
+                        ? CrawlerContent.committeesList(committeeService.list())
+                        : CrawlerContentTranslated.committeesList(committeeService.list(), lang),
                 () -> shell(null, null, "/committees"));
     }
 
     @GetMapping(value = "/groups", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String groupsList() {
-        return rendered("/groups", () -> CrawlerContent.groupsList(groupService.list()),
+    public String groupsList(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/groups", lang, () -> lang == CrawlerLang.ET
+                        ? CrawlerContent.groupsList(groupService.list()) : CrawlerContentTranslated.groupsList(groupService.list(), lang),
                 () -> shell(null, null, "/groups"));
     }
 
     @GetMapping(value = "/initiatives", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String initiativesList() {
-        return rendered("/initiatives",
-                () -> CrawlerContent.initiativesList(initiativeRepo.findTop100ByPublishedAtIsNotNullOrderByPublishedAtDesc()),
+    public String initiativesList(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/initiatives", lang, () -> {
+                    var items = initiativeRepo.findTop100ByPublishedAtIsNotNullOrderByPublishedAtDesc();
+                    return lang == CrawlerLang.ET ? CrawlerContent.initiativesList(items) : CrawlerContentTranslated.initiativesList(items, lang);
+                },
                 () -> shell(null, null, "/initiatives"));
     }
 
     /** Filtered views (?member=, ?billId=, ?q=, pairs) share one canonical: the bare list page. */
     @GetMapping(value = "/speeches", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String speeches() {
-        return rendered("/speeches", CrawlerContent::speechesPage, () -> shell(null, null, "/speeches"));
+    public String speeches(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/speeches", lang, () -> lang == CrawlerLang.ET
+                ? CrawlerContent.speechesPage() : CrawlerContentTranslated.speechesPage(lang), () -> shell(null, null, "/speeches"));
     }
 
     @GetMapping(value = "/compare", produces = "text/html;charset=UTF-8")
     @ResponseBody
-    public String compare() {
-        return rendered("/compare", CrawlerContent::comparePage, () -> shell(null, null, "/compare"));
+    public String compare(@RequestParam(value = "lng", required = false) String lng) {
+        CrawlerLang lang = CrawlerLang.of(lng);
+        return rendered("/compare", lang, () -> lang == CrawlerLang.ET
+                ? CrawlerContent.comparePage() : CrawlerContentTranslated.comparePage(lang), () -> shell(null, null, "/compare"));
     }
 
     private final com.fasterxml.jackson.databind.ObjectMapper json = new com.fasterxml.jackson.databind.ObjectMapper();
@@ -322,20 +345,24 @@ public class OgShellController {
     }
 
     @GetMapping(value = "/committees/{externalId}", produces = "text/html;charset=UTF-8")
-    public ResponseEntity<String> committee(@PathVariable String externalId) {
+    public ResponseEntity<String> committee(@PathVariable String externalId, @RequestParam(value = "lng", required = false) String lng) {
         String path = "/committees/" + externalId;
+        CrawlerLang lang = CrawlerLang.of(lng);
         var detail = committeeService.detail(externalId);
         if (detail.isEmpty()) return notFound(path);
-        return ResponseEntity.ok(rendered(path, () -> CrawlerContent.committee(detail.get()),
+        return ResponseEntity.ok(rendered(path, lang, () -> lang == CrawlerLang.ET
+                        ? CrawlerContent.committee(detail.get()) : CrawlerContentTranslated.committee(detail.get(), lang),
                 () -> shell(null, null, path)));
     }
 
     @GetMapping(value = "/groups/{externalId}", produces = "text/html;charset=UTF-8")
-    public ResponseEntity<String> group(@PathVariable String externalId) {
+    public ResponseEntity<String> group(@PathVariable String externalId, @RequestParam(value = "lng", required = false) String lng) {
         String path = "/groups/" + externalId;
+        CrawlerLang lang = CrawlerLang.of(lng);
         var detail = groupService.detail(externalId);
         if (detail.isEmpty()) return notFound(path);
-        return ResponseEntity.ok(rendered(path, () -> CrawlerContent.group(detail.get()),
+        return ResponseEntity.ok(rendered(path, lang, () -> lang == CrawlerLang.ET
+                        ? CrawlerContent.group(detail.get()) : CrawlerContentTranslated.group(detail.get(), lang),
                 () -> shell(null, null, path)));
     }
 

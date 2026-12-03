@@ -29,7 +29,7 @@ final class CrawlerContent {
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final DateTimeFormatter DATE_TIME = DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm");
 
-    private static final Map<String, String[]> READING = Map.ofEntries(
+    static final Map<String, String[]> READING = Map.ofEntries(
             Map.entry("INITIATION", new String[]{"Algatamine", "Initiation", "Внесение"}),
             Map.entry("FIRST_READING", new String[]{"Esimene lugemine", "First reading", "Первое чтение"}),
             Map.entry("SECOND_READING", new String[]{"Teine lugemine", "Second reading", "Второе чтение"}),

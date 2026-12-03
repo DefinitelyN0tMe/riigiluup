@@ -33,11 +33,6 @@ public class SitemapController {
             "/methodology/analytics", "/sources", "/about", "/corrections", "/privacy", "/terms");
     /** Languages besides Estonian, served at ?lng=; must match CrawlerLang. */
     private static final List<String> TRANSLATED_LANGS = List.of("ru", "en");
-    /** Top-level pages that exist in Russian and English for crawlers (see OgShellController). */
-    private static final Set<String> TRANSLATED_TOP_LEVEL = Set.of(
-            "/", "/politicians", "/analytics", "/data-status", "/methodology",
-            "/methodology/participation", "/methodology/alignment", "/methodology/agreement",
-            "/methodology/analytics", "/sources", "/about", "/corrections", "/privacy", "/terms");
     private static final Set<GroupType> COMMITTEE_TYPES =
             Set.of(GroupType.STANDING_COMMITTEE, GroupType.SPECIAL_COMMITTEE);
     private static final Set<GroupType> GROUP_TYPES =
@@ -73,20 +68,14 @@ public class SitemapController {
         sb.append("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
         sb.append("<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n");
 
-        TOP_LEVEL.forEach(p -> loc(sb, p));
-        // Russian and English versions (?lng=ru / ?lng=en) of the pages that have full translations.
-        for (String lng : TRANSLATED_LANGS) {
-            for (String p : TOP_LEVEL) if (TRANSLATED_TOP_LEVEL.contains(p)) loc(sb, p + "?lng=" + lng);
-        }
-        // <lastmod> tells crawlers which of the ~12k pages actually changed, so new and updated
+        // Every page also exists in Russian and English (?lng=ru / ?lng=en, see OgShellController).
+        TOP_LEVEL.forEach(p -> locAll(sb, p, null));
+        // <lastmod> tells crawlers which of the pages actually changed, so new and updated
         // votes, bills and profiles get re-crawled first instead of waiting their turn.
-        for (Object[] r : memberRepo.findSlugsWithLastVoteForSitemap()) {
-            loc(sb, "/politicians/" + r[0], r[1]);
-            for (String lng : TRANSLATED_LANGS) loc(sb, "/politicians/" + r[0] + "?lng=" + lng, r[1]);
-        }
-        for (Object[] r : voteRepo.findIdsWithDateForSitemap()) loc(sb, "/votes/" + r[0], r[1]);
-        for (Object[] r : itemRepo.findIdsWithUpdatedForSitemap()) loc(sb, "/legislation/" + r[0], r[1]);
-        for (Object[] r : initiativeRepo.findIdsWithLastEventForSitemap()) loc(sb, "/initiatives/" + r[0], r[1]);
+        for (Object[] r : memberRepo.findSlugsWithLastVoteForSitemap()) locAll(sb, "/politicians/" + r[0], r[1]);
+        for (Object[] r : voteRepo.findIdsWithDateForSitemap()) locAll(sb, "/votes/" + r[0], r[1]);
+        for (Object[] r : itemRepo.findIdsWithUpdatedForSitemap()) locAll(sb, "/legislation/" + r[0], r[1]);
+        for (Object[] r : initiativeRepo.findIdsWithLastEventForSitemap()) locAll(sb, "/initiatives/" + r[0], r[1]);
 
         Set<GroupType> types = new HashSet<>();
         types.addAll(COMMITTEE_TYPES);
@@ -94,15 +83,17 @@ public class SitemapController {
         for (Object[] row : groupRepo.findExternalIdAndTypeForSitemap(types)) {
             String ext = (String) row[0];
             GroupType t = (GroupType) row[1];
-            loc(sb, (COMMITTEE_TYPES.contains(t) ? "/committees/" : "/groups/") + ext);
+            locAll(sb, (COMMITTEE_TYPES.contains(t) ? "/committees/" : "/groups/") + ext, null);
         }
 
         sb.append("</urlset>\n");
         return sb.toString();
     }
 
-    private static void loc(StringBuilder sb, String path) {
-        sb.append("  <url><loc>").append(BASE).append(xmlEscape(path)).append("</loc></url>\n");
+    /** The Estonian URL and its Russian and English versions. */
+    private static void locAll(StringBuilder sb, String path, Object when) {
+        loc(sb, path, when);
+        for (String lng : TRANSLATED_LANGS) loc(sb, path + "?lng=" + lng, when);
     }
 
     /** A URL with its last-modified date (W3C date, Tallinn day); no lastmod when unknown. */

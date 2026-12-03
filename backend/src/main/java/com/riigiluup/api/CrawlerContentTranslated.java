@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
-import static com.riigiluup.api.CrawlerContent.SITE;
 import static com.riigiluup.api.CrawlerContent.capitalize;
 import static com.riigiluup.api.CrawlerContent.cell;
 import static com.riigiluup.api.CrawlerContent.esc;
@@ -172,12 +171,12 @@ final class CrawlerContentTranslated {
         for (var f : factions) b.append(li(esc(faction(f.name(), l)) + ": " + f.count()));
         b.append("</ul><p>")
                 .append(link(l.url("/politicians"), l.t("", "Все депутаты", "All MPs"))).append(" · ")
-                .append(link(SITE + "/legislation", l.t("", "Законопроекты", "Bills"))).append(" · ")
-                .append(link(SITE + "/votes", l.t("", "Голосования", "Votes"))).append(" · ")
+                .append(link(l.url("/legislation"), l.t("", "Законопроекты", "Bills"))).append(" · ")
+                .append(link(l.url("/votes"), l.t("", "Голосования", "Votes"))).append(" · ")
                 .append(link(l.url("/analytics"), l.t("", "Аналитика", "Analytics"))).append(" · ")
                 .append(link(l.url("/methodology"), l.t("", "Методология", "Methodology"))).append("</p>");
-        appendBills(b, l.t("", "Последние внесённые законопроекты", "Most recently initiated bills"), bills, 10);
-        appendVotes(b, l.t("", "Последние голосования", "Latest votes"), votes, 10);
+        appendBills(b, l.t("", "Последние внесённые законопроекты", "Most recently initiated bills"), bills, 10, l);
+        appendVotes(b, l.t("", "Последние голосования", "Latest votes"), votes, 10, l);
         b.append("</article>");
         return new CrawlerContent.Page(
                 l.t("", "Прозрачность Рийгикогу", "Riigikogu transparency") + " — Riigiluup",
@@ -215,11 +214,11 @@ final class CrawlerContentTranslated {
         return "<a href=\"" + esc(href) + "\">" + alreadyEscapedText + "</a>";
     }
 
-    private static void appendBills(StringBuilder b, String heading, List<CrawlerContent.BillLink> bills, int max) {
+    private static void appendBills(StringBuilder b, String heading, List<CrawlerContent.BillLink> bills, int max, CrawlerLang l) {
         if (bills == null || bills.isEmpty()) return;
         b.append("<h2>").append(heading).append("</h2><ul>");
         for (var x : bills.subList(0, Math.min(max, bills.size()))) {
-            b.append("<li><a href=\"").append(esc(SITE + "/legislation/" + x.id())).append("\">")
+            b.append("<li><a href=\"").append(esc(l.url("/legislation/" + x.id()))).append("\">")
                     .append(x.mark() != null ? x.mark() + (x.typeCode() != null ? " " + esc(x.typeCode()) : "") + ": " : "")
                     .append(esc(x.title())).append("</a>")
                     .append(x.initiated() != null ? " (" + DATE.format(x.initiated()) + ")" : "").append("</li>");
@@ -227,11 +226,11 @@ final class CrawlerContentTranslated {
         b.append("</ul>");
     }
 
-    private static void appendVotes(StringBuilder b, String heading, List<CrawlerContent.VoteLink> votes, int max) {
+    private static void appendVotes(StringBuilder b, String heading, List<CrawlerContent.VoteLink> votes, int max, CrawlerLang l) {
         if (votes == null || votes.isEmpty()) return;
         b.append("<h2>").append(heading).append("</h2><ul>");
         for (var v : votes.subList(0, Math.min(max, votes.size()))) {
-            b.append("<li><a href=\"").append(esc(SITE + "/votes/" + v.id())).append("\">")
+            b.append("<li><a href=\"").append(esc(l.url("/votes/" + v.id()))).append("\">")
                     .append(esc(v.description() != null ? v.description() : "Hääletus")).append("</a>")
                     .append(v.startedAt() != null ? " (" + DATE_TIME.format(v.startedAt().atZone(TALLINN)) + ")" : "").append("</li>");
         }
@@ -455,7 +454,7 @@ final class CrawlerContentTranslated {
             if (night.items() != null && !night.items().isEmpty()) {
                 b.append("<ul>");
                 for (var it : night.items().subList(0, Math.min(10, night.items().size()))) {
-                    b.append("<li><a href=\"").append(esc(SITE + "/votes/" + it.voteId())).append("\">")
+                    b.append("<li><a href=\"").append(esc(l.url("/votes/" + it.voteId()))).append("\">")
                             .append(esc(it.description() != null ? it.description() : "Hääletus")).append("</a>");
                     if (it.linkedBillTitle() != null) b.append(": ").append(esc(it.linkedBillTitle()));
                     b.append(" (").append(esc(localStamp(it.startedAt()))).append(l.t("", ", за ", ", for ")).append(it.forCount())
@@ -588,5 +587,338 @@ final class CrawlerContentTranslated {
                         "Riigikogu analytics from open data: agreement between groups, how quickly ministers answer, the flow "
                                 + "of bills, night votes, activity, elections and party finance."),
                 wrap(b, l), null);
+    }
+
+    // ---------------------------------------------------------------- vote
+
+    static CrawlerContent.Page vote(VoteDetailDto v, CrawlerLang l) {
+        String motion = v.description() != null ? v.description() : "Nimeline hääletus";
+        boolean attendance = "ATTENDANCE_CHECK".equals(v.type());
+        String billTitle = v.linkedBill() != null ? v.linkedBill().title() : null;
+        String billLabel = billTitle == null ? null
+                : (v.linkedBill().mark() != null ? v.linkedBill().mark() + ": " : "") + billTitle;
+        String when = v.startedAt() != null ? DATE_TIME.format(v.startedAt().atZone(TALLINN)) : null;
+        String day = v.startedAt() != null ? DATE.format(v.startedAt().atZone(TALLINN)) : null;
+        String title = (billLabel != null ? billLabel + ". " : "") + motion + (day != null ? " " + day : "");
+        String sourceUrl = v.riigikoguPageUrl() != null ? v.riigikoguPageUrl() : v.sourceUrl();
+        // Same partition as the Estonian page (frontend lib/voteTally): it sums to the seat count.
+        int abstained = v.resultNeutral();
+        int didNotVote = Math.max(0, v.resultPresent() - v.resultInFavor() - v.resultAgainst() - v.resultNeutral());
+
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>").append(esc(motion)).append("</h1><p>")
+                .append(attendance
+                        ? l.t("", "Проверка присутствия на пленарном заседании Рийгикогу", "Attendance check in the plenary of the Riigikogu")
+                        : l.t("", "Поимённое голосование на пленарном заседании Рийгикогу", "Roll-call vote in the plenary of the Riigikogu"));
+        if (when != null) b.append(", ").append(when);
+        if (v.sittingTitle() != null) b.append(" (").append(esc(v.sittingTitle())).append(')');
+        b.append(".</p><ul>");
+        String tally = attendance
+                ? l.t("", "Присутствовали: ", "Present: ") + v.resultPresent() + l.t("", "; отсутствовали: ", "; absent: ") + v.resultAbsent()
+                : l.t("", "За: ", "For: ") + v.resultInFavor() + l.t("", "; против: ", "; against: ") + v.resultAgainst()
+                        + l.t("", "; воздержались: ", "; abstained: ") + abstained
+                        + l.t("", "; не голосовали: ", "; did not vote: ") + didNotVote
+                        + l.t("", "; отсутствовали: ", "; absent: ") + v.resultAbsent();
+        b.append(li(tally));
+        if (billTitle != null) {
+            b.append("<li>").append(l.t("", "Законопроект: ", "Bill: "))
+                    .append(link(l.url("/legislation/" + v.linkedBill().id()), esc(billLabel))).append("</li>");
+        }
+        b.append("</ul>");
+        if (!attendance && v.factionBreakdowns() != null && !v.factionBreakdowns().isEmpty()) {
+            b.append("<h2>").append(l.t("", "По фракциям", "By parliamentary group")).append("</h2><ul>");
+            for (var f : v.factionBreakdowns()) {
+                b.append(li(esc(faction(f.factionName(), l)) + ": " + l.t("", "за ", "for ") + f.inFavor()
+                        + l.t("", ", против ", ", against ") + f.against() + l.t("", ", воздержались ", ", abstained ") + f.abstained()));
+            }
+            b.append("</ul>");
+        }
+        b.append(source(sourceUrl, l.t("", "Источник: голосование на сайте Рийгикогу, ", "Source: the vote on the Riigikogu website, ")));
+        b.append("</article>");
+        String desc = title + ": " + tally.toLowerCase(Locale.ROOT) + ".";
+        return new CrawlerContent.Page(title + " — Riigiluup", desc, wrap(b, l), null);
+    }
+
+    // ---------------------------------------------------------------- bill
+
+    private static final Map<String, String[]> STAGE_STATUS = Map.of(
+            "ALGATATUD", new String[]{"внесён", "introduced"},
+            "MENETLUSSE_VOETUD", new String[]{"принят к рассмотрению", "accepted for procedure"},
+            "LOPETATUD", new String[]{"завершён", "concluded"},
+            "SAADETUD_VABARIIGI_PRESIDENDILE", new String[]{"направлен Президенту Республики", "sent to the President"},
+            "VALJAKUULUTATUD", new String[]{"провозглашён", "promulgated"},
+            "AVALDATUD_RIIGITEATAJAS", new String[]{"опубликован в Riigi Teataja", "published in Riigi Teataja"},
+            "TAGASI_LYKATUD", new String[]{"отклонён", "rejected"},
+            "TAGASI_LUKATUD", new String[]{"отклонён", "rejected"},
+            "TAGASI_VOETUD", new String[]{"отозван", "withdrawn"});
+
+    static CrawlerContent.Page legislation(LegislationDetailDto d, CrawlerLang l) {
+        String title = d.title() != null ? d.title() : "Eelnõu";
+        String mark = d.mark() != null ? d.mark() + (d.draftTypeCode() != null ? " " + d.draftTypeCode() : "") : null;
+        String type = "SE".equals(d.draftTypeCode()) ? l.t("", "Законопроект", "Bill")
+                : "OE".equals(d.draftTypeCode()) ? l.t("", "Проект постановления Рийгикогу", "Draft resolution of the Riigikogu")
+                : l.t("", "Проект", "Draft");
+        String status = l == CrawlerLang.RU ? CrawlerContent.statusRu(d) : CrawlerContent.statusEn(d);
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>").append(esc(title)).append("</h1><p>")
+                .append(type);
+        if (mark != null) b.append(' ').append(esc(mark));
+        if (d.membership() != null) {
+            b.append(" (").append(l.t("", CrawlerContent.roman(d.membership()) + " созыв Рийгикогу",
+                    CrawlerContent.roman(d.membership()) + " Riigikogu")).append(')');
+        }
+        if (d.initiatedDate() != null) b.append(l.t("", ", внесён ", ", initiated ")).append(DATE.format(d.initiatedDate()));
+        b.append(". ").append(l.t("", "Статус: ", "Status: ")).append(esc(status)).append(".</p><ul>");
+        if (d.sponsors() != null && !d.sponsors().isEmpty()) {
+            List<String> sp = d.sponsors().stream().map(LegislationDetailDto.SponsorDto::displayName)
+                    .filter(n -> n != null && !n.isBlank()).distinct().toList();
+            if (!sp.isEmpty()) b.append(li(l.t("", "Инициаторы: ", "Sponsors: ") + esc(String.join(", ", sp))));
+        }
+        if (d.leadingCommitteeName() != null) b.append(li(l.t("", "Ведущая комиссия: ", "Lead committee: ") + esc(d.leadingCommitteeName())));
+        if (d.acceptedDate() != null) b.append(li(l.t("", "Принят: ", "Adopted: ") + DATE.format(d.acceptedDate())));
+        if (d.rtPublished() != null) b.append(li(l.t("", "Опубликован в Riigi Teataja: ", "Published in Riigi Teataja: ") + DATE.format(d.rtPublished())));
+        b.append("</ul>");
+        if (d.stages() != null && !d.stages().isEmpty()) {
+            b.append("<h2>").append(l.t("", "Ход рассмотрения", "Proceedings")).append("</h2><ul>");
+            for (var st : d.stages()) {
+                String[] r = CrawlerContent.READING.get(st.readingCode());
+                String label = r != null ? (l == CrawlerLang.RU ? r[2] : r[1]) : st.readingCode();
+                if (label == null) continue;
+                String stStatus = st.statusCode() != null ? tr(STAGE_STATUS, st.statusCode(), null, l) : null;
+                b.append(li(esc(label) + (stStatus != null ? " (" + stStatus + ")" : "")
+                        + (st.occurredAt() != null ? ": " + DATE.format(st.occurredAt().atZone(TALLINN)) : "")));
+            }
+            b.append("</ul>");
+        }
+        if (d.votes() != null && !d.votes().isEmpty()) {
+            b.append("<h2>").append(l.t("", "Голосования", "Votes")).append("</h2><ul>");
+            for (var v : d.votes()) {
+                b.append("<li>").append(link(l.url("/votes/" + v.id()), esc(v.description() != null ? v.description() : "Hääletus")))
+                        .append(v.startedAt() != null ? " (" + DATE.format(v.startedAt().atZone(TALLINN)) + ")" : "")
+                        .append(l.t("", ": за ", ": for ")).append(v.resultInFavor())
+                        .append(l.t("", ", против ", ", against ")).append(v.resultAgainst())
+                        .append(l.t("", ", воздержались ", ", abstained ")).append(v.resultAbstained()).append("</li>");
+            }
+            b.append("</ul>");
+        }
+        b.append(source(d.riigikoguPageUrl(), l.t("", "Источник: страница законопроекта на сайте Рийгикогу, ",
+                "Source: the bill's page on the Riigikogu website, ")));
+        b.append("</article>");
+
+        String desc = (mark != null ? mark + ": " : "") + title
+                + (d.initiatedDate() != null ? l.t("", ". Внесён ", ". Initiated ") + DATE.format(d.initiatedDate()) : "")
+                + ". " + capitalize(status) + l.t("", ". Ход рассмотрения и голосования по открытым данным Рийгикогу.",
+                ". Proceedings and votes from the Riigikogu's open data.");
+        StringBuilder ld = new StringBuilder("{\"@context\":\"https://schema.org\",\"@type\":\"Legislation\"");
+        ld.append(",\"name\":").append(js(title)).append(",\"url\":").append(js(l.url("/legislation/" + d.id())));
+        if (mark != null) ld.append(",\"legislationIdentifier\":").append(js(mark));
+        if (d.initiatedDate() != null) ld.append(",\"legislationDate\":").append(js(d.initiatedDate().toString()));
+        ld.append(",\"legislationJurisdiction\":\"EE\"");
+        if ("ADOPTED".equals(d.phase())) {
+            ld.append(",\"legislationPassedBy\":{\"@type\":\"GovernmentOrganization\",\"name\":\"Riigikogu\"}");
+        }
+        if (d.riigikoguPageUrl() != null) ld.append(",\"sameAs\":").append(js(d.riigikoguPageUrl()));
+        ld.append('}');
+        return new CrawlerContent.Page(title + " — Riigiluup", desc, wrap(b, l), ld.toString());
+    }
+
+    // ---------------------------------------------------------------- initiative, committee, group
+
+    static CrawlerContent.Page initiative(com.riigiluup.initiative.Initiative i, CrawlerLang l) {
+        String title = i.getTitle() != null ? i.getTitle() : l.t("", "Коллективное обращение", "Collective address");
+        String published = i.getPublishedAt() != null ? DATE.format(i.getPublishedAt().atZone(TALLINN)) : null;
+        String src = i.getUuid() != null ? "https://rahvaalgatus.ee/initiatives/" + i.getUuid() : null;
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>").append(esc(title)).append("</h1><p>")
+                .append(l.t("", "Коллективное обращение в Рийгикогу", "Collective address to the Riigikogu"))
+                .append(published != null ? l.t("", ", опубликовано ", ", published ") + published : "").append(".</p><ul>");
+        if (i.getAuthors() != null && !i.getAuthors().isBlank()) b.append(li(l.t("", "Инициаторы: ", "Initiators: ") + esc(i.getAuthors())));
+        if (i.getSignatureCount() != null) b.append(li(l.t("", "Подписей: ", "Signatures: ") + i.getSignatureCount()));
+        if (i.getSentToParliamentAt() != null) {
+            b.append(li(l.t("", "Передано в Рийгикогу: ", "Handed over to the Riigikogu: ")
+                    + DATE.format(i.getSentToParliamentAt().atZone(TALLINN))));
+        }
+        b.append("</ul>");
+        b.append(source(src, l.t("", "Источник: обращение на сайте rahvaalgatus.ee, ", "Source: the address on rahvaalgatus.ee, ")));
+        b.append("</article>");
+        String desc = title + (i.getSignatureCount() != null ? l.t("", ". Подписей: ", ". Signatures: ") + i.getSignatureCount() : "")
+                + l.t("", ". Коллективное обращение в Рийгикогу.", ". Collective address to the Riigikogu.");
+        return new CrawlerContent.Page(title + " — Riigiluup", desc, wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page committee(com.riigiluup.committee.CommitteeDto.Detail c, CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>").append(esc(c.name())).append("</h1><p>")
+                .append(l.t("", "Комиссия Рийгикогу", "A committee of the Riigikogu"))
+                .append(c.members() != null ? l.t("", ". Членов: ", ". Members: ") + c.members().size() : "").append(".</p>");
+        if (c.members() != null && !c.members().isEmpty()) {
+            b.append("<h2>").append(l.t("", "Члены", "Members")).append("</h2><ul>");
+            for (var m : c.members()) {
+                String role = "CHAIR".equals(m.role()) ? l.t("", "председатель", "chair")
+                        : "VICE_CHAIR".equals(m.role()) ? l.t("", "заместитель председателя", "vice-chair") : null;
+                b.append("<li>").append(m.slug() != null ? link(l.url("/politicians/" + m.slug()), esc(m.name())) : esc(m.name()))
+                        .append(role != null ? ", " + role : "")
+                        .append(m.factionName() != null ? " (" + esc(faction(m.factionName(), l)) + ")" : "").append("</li>");
+            }
+            b.append("</ul>");
+        }
+        if (c.ledBills() != null && c.ledBills().recent() != null && !c.ledBills().recent().isEmpty()) {
+            b.append("<h2>").append(l.t("", "Законопроекты, которые комиссия ведёт как ведущая (всего: ",
+                    "Bills handled as the lead committee (total: ")).append(c.ledBills().total()).append(")</h2><ul>");
+            for (var r : c.ledBills().recent()) {
+                b.append("<li>").append(link(l.url("/legislation/" + r.id()),
+                        (r.mark() != null ? r.mark() + ": " : "") + esc(r.title()))).append("</li>");
+            }
+            b.append("</ul>");
+        }
+        b.append("</article>");
+        return new CrawlerContent.Page(c.name() + " — Riigiluup", c.name() + l.t("",
+                ": члены комиссии Рийгикогу и законопроекты, которые она ведёт.",
+                ": members of this Riigikogu committee and the bills it leads."), wrap(b, l), null);
+    }
+
+    private static String groupKind(String category, CrawlerLang l) {
+        return switch (category == null ? "" : category) {
+            case "FRIENDSHIP" -> l.t("", "Парламентская группа дружбы", "Parliamentary friendship group");
+            case "DELEGATION" -> l.t("", "Делегация Рийгикогу", "Riigikogu delegation");
+            case "SUPPORT" -> l.t("", "Группа поддержки", "Support group");
+            default -> l.t("", "Объединение депутатов Рийгикогу", "Riigikogu association");
+        };
+    }
+
+    static CrawlerContent.Page group(com.riigiluup.group.GroupDirectoryDto.Detail g, CrawlerLang l) {
+        String kind = groupKind(g.category(), l);
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>").append(esc(g.name())).append("</h1><p>")
+                .append(kind).append(g.members() != null ? l.t("", ". Членов: ", ". Members: ") + g.members().size() : "").append(".</p>");
+        if (g.members() != null && !g.members().isEmpty()) {
+            b.append("<ul>");
+            for (var m : g.members()) {
+                b.append("<li>").append(m.slug() != null ? link(l.url("/politicians/" + m.slug()), esc(m.name())) : esc(m.name()))
+                        .append(m.factionName() != null ? " (" + esc(faction(m.factionName(), l)) + ")" : "").append("</li>");
+            }
+            b.append("</ul>");
+        }
+        b.append("</article>");
+        return new CrawlerContent.Page(g.name() + " — Riigiluup", g.name() + ": " + kind.toLowerCase(Locale.ROOT)
+                + l.t("", ", члены.", ", members."), wrap(b, l), null);
+    }
+
+    // ---------------------------------------------------------------- remaining hubs
+
+    static CrawlerContent.Page billsList(List<CrawlerContent.BillLink> bills, CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Законопроекты", "Bills")).append("</h1><p>")
+                .append(l.t("", "Законопроекты, которые рассматривает и рассматривал Рийгикогу: инициаторы, ход рассмотрения, "
+                                + "голосования и публикация в Riigi Teataja.",
+                        "Bills in the Riigikogu, current and past: sponsors, proceedings, votes and publication in the "
+                                + "State Gazette (Riigi Teataja)."))
+                .append("</p>");
+        appendBills(b, l.t("", "Последние внесённые", "Most recently initiated"), bills, bills.size(), l);
+        b.append("</article>");
+        return new CrawlerContent.Page(l.t("", "Законопроекты", "Bills") + " — Riigiluup",
+                l.t("", "Законопроекты Рийгикогу: инициаторы, ход рассмотрения и голосования.",
+                        "Bills in the Riigikogu: sponsors, proceedings and votes."), wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page votesList(List<CrawlerContent.VoteLink> votes, CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Голосования", "Votes")).append("</h1><p>")
+                .append(l.t("", "Поимённые голосования на пленарных заседаниях Рийгикогу: результат и выбор каждого депутата, "
+                                + "по фракциям.",
+                        "Roll-call votes in the plenary of the Riigikogu: the result and each MP's choice, by parliamentary group."))
+                .append("</p>");
+        appendVotes(b, l.t("", "Последние голосования", "Latest votes"), votes, votes.size(), l);
+        b.append("</article>");
+        return new CrawlerContent.Page(l.t("", "Голосования", "Votes") + " — Riigiluup",
+                l.t("", "Поимённые голосования Рийгикогу: результат и выбор каждого депутата.",
+                        "Roll-call votes in the Riigikogu: the result and each MP's choice."), wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page committeesList(List<com.riigiluup.committee.CommitteeDto.ListItem> items, CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Комиссии Рийгикогу", "Committees of the Riigikogu")).append("</h1><p>")
+                .append(l.t("", "Постоянные и специальные комиссии Рийгикогу: члены и законопроекты, которые комиссия ведёт.",
+                        "Standing and special committees of the Riigikogu: members and the bills each leads."))
+                .append("</p><ul>");
+        for (var c : items) {
+            b.append("<li>").append(link(l.url("/committees/" + c.externalId()), esc(c.name()))).append(": ")
+                    .append(l.t("", "членов ", "members ")).append(c.memberCount())
+                    .append(l.t("", ", законопроектов как ведущая ", ", bills led ")).append(c.ledBillCount()).append("</li>");
+        }
+        b.append("</ul></article>");
+        return new CrawlerContent.Page(l.t("", "Комиссии", "Committees") + " — Riigiluup",
+                l.t("", "Комиссии Рийгикогу: члены и законопроекты, которые они ведут.",
+                        "Committees of the Riigikogu: members and the bills they lead."), wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page groupsList(List<com.riigiluup.group.GroupDirectoryDto.ListItem> items, CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Группы дружбы, группы поддержки и делегации", "Friendship groups, support groups and delegations"))
+                .append("</h1><p>")
+                .append(l.t("", "Парламентские группы дружбы, группы поддержки и международные делегации депутатов Рийгикогу "
+                                + "и их члены.",
+                        "Parliamentary friendship groups, support groups and international delegations of members of the "
+                                + "Riigikogu, and who is in them."))
+                .append("</p><ul>");
+        for (var g : items) {
+            b.append("<li>").append(link(l.url("/groups/" + g.externalId()), esc(g.name())))
+                    .append(" (").append(l.t("", "членов: ", "members: ")).append(g.memberCount()).append(")</li>");
+        }
+        b.append("</ul></article>");
+        return new CrawlerContent.Page(l.t("", "Группы", "Groups") + " — Riigiluup",
+                l.t("", "Группы дружбы, группы поддержки и делегации Рийгикогу.",
+                        "Friendship groups, support groups and delegations of the Riigikogu."), wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page initiativesList(List<com.riigiluup.initiative.Initiative> items, CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Коллективные обращения", "Collective addresses")).append("</h1><p>")
+                .append(l.t("", "Коллективные обращения в Рийгикогу через Rahvaalgatus.ee: подписи, рассмотрение и решение. "
+                                + "Ниже последние опубликованные обращения.",
+                        "Collective addresses to the Riigikogu submitted through Rahvaalgatus.ee: signatures, proceedings "
+                                + "and decision. Below are the most recently published ones."))
+                .append("</p><ul>");
+        for (var i : items) {
+            b.append("<li>").append(link(l.url("/initiatives/" + i.getId()), esc(i.getTitle() != null ? i.getTitle() : "Pöördumine")))
+                    .append(i.getSignatureCount() != null ? " (" + l.t("", "подписей: ", "signatures: ") + i.getSignatureCount() + ")" : "")
+                    .append("</li>");
+        }
+        b.append("</ul></article>");
+        return new CrawlerContent.Page(l.t("", "Обращения", "Collective addresses") + " — Riigiluup",
+                l.t("", "Коллективные обращения в Рийгикогу и их рассмотрение.",
+                        "Collective addresses to the Riigikogu and how they were handled."), wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page speechesPage(CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Выступления на пленарных заседаниях", "Plenary speeches")).append("</h1><p>")
+                .append(l.t("", "Стенограммы пленарных заседаний Рийгикогу с начала XV созыва (апрель 2023) с поиском по слову, "
+                                + "депутату и законопроекту. Каждое выступление связано с заседанием и обсуждаемым законопроектом "
+                                + "и ведёт к официальной стенограмме. Новые стенограммы появляются в течение нескольких часов после "
+                                + "публикации.",
+                        "Stenograms of the Riigikogu's plenary sittings since the start of the XV Riigikogu (April 2023), "
+                                + "searchable by word, MP and bill. Each speech is linked to its sitting and to the bill under "
+                                + "debate, and to the official stenogram. New stenograms appear within a few hours of publication."))
+                .append("</p><p>")
+                .append(l.t("", "Выступления депутата есть в его профиле: ", "An MP's speeches are on their profile: "))
+                .append(link(l.url("/politicians"), l.t("", "все депутаты", "all MPs"))).append(". ")
+                .append(l.t("", "Обсуждение законопроекта есть на его странице: ", "The debate on a bill is on the bill's page: "))
+                .append(link(l.url("/legislation"), l.t("", "законопроекты", "bills"))).append(".</p></article>");
+        return new CrawlerContent.Page(l.t("", "Выступления", "Speeches") + " — Riigiluup",
+                l.t("", "Стенограммы пленарных заседаний Рийгикогу с 2023 года: поиск по слову, депутату и законопроекту.",
+                        "Plenary stenograms of the Riigikogu since 2023: search by word, MP and bill."), wrap(b, l), null);
+    }
+
+    static CrawlerContent.Page comparePage(CrawlerLang l) {
+        StringBuilder b = new StringBuilder("<article lang=\"").append(l.code).append("\"><h1>")
+                .append(l.t("", "Сравнение депутатов и партий", "Comparing MPs and parties")).append("</h1><p>")
+                .append(l.t("", "Сопоставление двух депутатов или двух партий по поимённым голосованиям: как часто они голосовали "
+                                + "одинаково, как часто по-разному и в каких недавних голосованиях их выбор разошёлся. Каждое "
+                                + "голосование ведёт к официальным данным Рийгикогу.",
+                        "Two MPs or two parties side by side, based on roll-call votes: how often they voted the same way, "
+                                + "how often differently, and in which recent votes their choices diverged. Every vote links to "
+                                + "the Riigikogu's official data."))
+                .append("</p><p>").append(link(l.url("/politicians"), l.t("", "Все депутаты", "All MPs"))).append(" · ")
+                .append(link(l.url("/methodology/agreement"), l.t("", "Как считается совпадение", "How agreement is calculated")))
+                .append("</p></article>");
+        return new CrawlerContent.Page(l.t("", "Сравнение", "Comparison") + " — Riigiluup",
+                l.t("", "Сравнение двух депутатов или партий по поимённым голосованиям Рийгикогу.",
+                        "Two MPs or parties compared by their roll-call votes in the Riigikogu."), wrap(b, l), null);
     }
 }

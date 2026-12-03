@@ -53,7 +53,8 @@ public class IndexNowService {
 
     /**
      * Submit votes first imported since {@code since}, the bills those votes belong to, and bills
-     * inserted or changed since then, plus the list pages that now show them. Nothing new = no request.
+     * inserted or changed since then, plus the list pages that now show them, each in Estonian, Russian
+     * and English. Nothing new = no request.
      */
     public void submitChangedSince(Instant since) {
         if (key.isBlank()) return;
@@ -70,7 +71,14 @@ public class IndexNowService {
             urls.add(BASE + "/");
             urls.add(BASE + "/votes");
             urls.add(BASE + "/legislation");
-            submit(new ArrayList<>(urls));
+            // Every page also has a Russian and an English version (?lng=ru / ?lng=en).
+            List<String> all = new ArrayList<>();
+            for (String u : urls) {
+                all.add(u);
+                all.add(u + "?lng=ru");
+                all.add(u + "?lng=en");
+            }
+            submit(all);
         } catch (Exception e) {
             log.warn("IndexNow submission failed: {}", e.toString());
         }

@@ -206,7 +206,7 @@ class CrawlerContentTest {
         assertThat(home.bodyHtml()).contains("Депутатов в нынешнем составе: 101.")
                 .contains("Eesti Reformierakonna fraktsioon: 36")
                 .contains("href=\"https://riigiluup.ee/analytics?lng=ru\"")
-                .contains("href=\"https://riigiluup.ee/legislation\"");
+                .contains("href=\"https://riigiluup.ee/legislation?lng=ru\"");
         assertThat(home.title()).isEqualTo("Прозрачность Рийгикогу — Riigiluup");
     }
 
@@ -246,5 +246,29 @@ class CrawlerContentTest {
                 .contains("<a href=\"https://riigiluup.ee/analytics?lng=en\" hreflang=\"en\">In English</a>")
                 .doesNotContain("lng=ru")
                 .endsWith("</p></main>");
+    }
+
+    @Test
+    void translatedVoteAndBillPagesKeepTheSameTallyAndOutcome() {
+        var v = new VoteDetailDto(java.util.UUID.randomUUID(), "x", 104293, "ATTENDANCE_CHECK", null,
+                "Kohaloleku kontroll", null, "Täiskogu istung", Instant.parse("2026-09-28T12:00:00Z"), null,
+                0, 0, 101, 0, 91, 10, null, java.util.List.of(), java.util.List.of(),
+                "https://api.riigikogu.ee/api/votings/x", "https://www.riigikogu.ee/x");
+        CrawlerContent.Page ru = CrawlerContentTranslated.vote(v, CrawlerLang.RU);
+        assertThat(ru.bodyHtml())
+                .contains("Проверка присутствия на пленарном заседании Рийгикогу, 28.09.2026 15:00")
+                .contains("Присутствовали: 91; отсутствовали: 10")
+                .doesNotContain("не голосовали");
+        assertThat(ru.title()).isEqualTo("Kohaloleku kontroll 28.09.2026 — Riigiluup");
+
+        CrawlerContent.Page rejected = CrawlerContentTranslated.legislation(bill("REJECTED", "TAGASI_LYKATUD", null), CrawlerLang.RU);
+        assertThat(rejected.bodyHtml())
+                .contains("Законопроект 127 SE (XV созыв Рийгикогу), внесён 01.06.2023. Статус: отклонён.")
+                .contains("Вступление в силу")
+                .doesNotContain("EFFECTUATION");
+        CrawlerContent.Page adopted = CrawlerContentTranslated.legislation(
+                bill("ADOPTED", "VASTU_VOETUD", java.time.LocalDate.of(2024, 2, 14)), CrawlerLang.EN);
+        assertThat(adopted.bodyHtml()).contains("Bill 127 SE (XV Riigikogu), initiated 01.06.2023. Status: adopted 14.02.2024.");
+        assertThat(adopted.jsonLd()).contains("legislationPassedBy").contains("?lng=en");
     }
 }
