@@ -90,9 +90,10 @@ final class CrawlerContentTranslated {
         List<String> descBits = new ArrayList<>();
         if (p.voting() != null && p.voting().totalVotings() > 0) {
             String pct = pct(p.voting().participationRate(), loc);
-            b.append(li(l.t("", "Участие в голосованиях: ", "Voting participation: ") + pct + " ("
+            // "из N" with a number ending in 1 needs the singular in Russian, so the noun stays out of it.
+            b.append(li(l.t("", "Участие в зарегистрированных голосованиях: ", "Voting participation: ") + pct + " ("
                     + p.voting().participated() + " " + of + " " + p.voting().totalVotings()
-                    + l.t("", " зарегистрированных голосований", " recorded votes") + ")"));
+                    + l.t("", "", " recorded votes") + ")"));
             descBits.add(l.t("", "участие в голосованиях ", "voting participation ") + pct);
         }
         if (p.participation() != null && p.participation().totalSittings() > 0) {
@@ -101,7 +102,7 @@ final class CrawlerContentTranslated {
                     + p.participation().totalSittings() + ")"));
         }
         if (p.attendanceChecks() != null && p.attendanceChecks().totalSittings() > 0) {
-            b.append(li(l.t("", "Присутствие на проверках присутствия: ", "Present at attendance checks: ")
+            b.append(li(l.t("", "Присутствие на проверках: ", "Present at attendance checks: ")
                     + pct(p.attendanceChecks().participationRate(), loc) + " (" + p.attendanceChecks().attended() + " " + of + " "
                     + p.attendanceChecks().totalSittings() + ")"));
         }
@@ -396,8 +397,7 @@ final class CrawlerContentTranslated {
                 b.append("<li>").append(link(l.url("/politicians/" + it.memberSlug()), esc(it.memberName())))
                         .append(it.factionShortName() != null ? " (" + esc(faction(it.factionShortName(), l)) + ")" : "")
                         .append(": ").append(pct(it.deviationRate(), loc)).append(" (")
-                        .append(l.t("", "иначе, чем большинство фракции, в " + it.deviations() + " из " + it.eligible()
-                                        + " голосований",
+                        .append(l.t("", "голосований иначе, чем большинство фракции: " + it.deviations() + " из " + it.eligible(),
                                 "differed from the group majority in " + it.deviations() + " of " + it.eligible() + " votes"))
                         .append(")</li>");
             }
@@ -427,7 +427,8 @@ final class CrawlerContentTranslated {
                     .append(vel.totalAdopted()).append(l.t("", "): медиана ", "): median ")).append(vel.medianDays()).append(days)
                     .append(l.t("", ", 90-й процентиль ", ", 90th percentile ")).append(vel.p90Days()).append(days)
                     .append(l.t("", ", самый быстрый ", ", fastest ")).append(vel.fastestDays()).append(days)
-                    .append(l.t("", ", самый долгий ", ", slowest ")).append(vel.slowestDays()).append(days).append(".</p>");
+                    .append(l.t("", ", самый долгий ", ", slowest ")).append(vel.slowestDays())
+                    .append(l.t("", " дн.</p>", " days.</p>"));
             if (vel.buckets() != null && !vel.buckets().isEmpty()) {
                 b.append("<ul>");
                 for (var bu : vel.buckets()) b.append(li(esc(tr(VELOCITY, bu.label(), bu.label(), l)) + ": " + bu.count()));
