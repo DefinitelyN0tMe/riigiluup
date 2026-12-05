@@ -116,7 +116,7 @@ services:
   umami:
     # Pinned by digest (postgresql-latest as of 2026-08-17) for reproducibility; a floating tag
     # could silently swap in a breaking version on redeploy. Bump deliberately when upgrading.
-    image: ghcr.io/umami-software/umami@sha256:85909afc45bdcda1917394594a087421fdbb05610fded0fa9f6fb861abb2f367
+    image: ghcr.io/umami-software/umami@sha256:b64f40400d77bcadd39cf5c62a1e368c99524ca442024f96e1133355a19a5dbc
     restart: unless-stopped
     mem_limit: 384m
     logging:
