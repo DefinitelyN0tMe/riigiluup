@@ -39,7 +39,7 @@ dependencies {
     runtimeOnly("org.postgresql:postgresql")
     implementation("io.hypersistence:hypersistence-utils-hibernate-63:3.16.0")
     // Sanitizes Riigikogu biography HTML at ingest — it is rendered raw on the profile page.
-    implementation("org.jsoup:jsoup:1.23.2")
+    implementation("org.jsoup:jsoup:1.24.1")
     // CSV with multi-line quoted values (rahvaalgatus title / parliament_committees).
     // Version managed by the Spring Boot BOM; Jackson is already on the classpath.
     implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-csv")
