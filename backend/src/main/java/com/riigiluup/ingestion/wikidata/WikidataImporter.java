@@ -134,6 +134,22 @@ public class WikidataImporter {
 
     // Party membership (P102) with start/end qualifiers — statement-node form (not wdt:) so the
     // dates come through. One row per (person, membership statement). et label, en fallback.
+    // Fallback for MPs whose Wikidata item lacks the P39 Q21100241 statement (common for members
+    // first elected in 2023+): look humans up by exact Estonian label among the still-unmatched
+    // names only. All DOB statements come with their precision so a year-only date can match.
+    // Acceptance rules live in WikidataLabelMatcher.
+    private static final String LABEL_SPARQL_TEMPLATE = """
+            SELECT ?person ?label ?dob ?prec ?ee ?enwiki ?etwiki ?ruwiki WHERE {
+              VALUES ?label { %s }
+              ?person rdfs:label ?label; wdt:P31 wd:Q5.
+              OPTIONAL { ?person p:P569/psv:P569 [ wikibase:timeValue ?dob; wikibase:timePrecision ?prec ] }
+              OPTIONAL { ?person wdt:P27 wd:Q191. BIND(true AS ?ee) }
+              OPTIONAL { ?enwiki schema:about ?person; schema:isPartOf <https://en.wikipedia.org/>. }
+              OPTIONAL { ?etwiki schema:about ?person; schema:isPartOf <https://et.wikipedia.org/>. }
+              OPTIONAL { ?ruwiki schema:about ?person; schema:isPartOf <https://ru.wikipedia.org/>. }
+            }
+            """;
+
     private static final String PARTY_SPARQL_TEMPLATE = """
             SELECT ?person ?party ?partyLabelEt ?partyLabelEn ?start ?end WHERE {
               VALUES ?person { %s }
@@ -222,11 +238,12 @@ public class WikidataImporter {
 
             CrossrefResult crossref = tx.execute(status -> applyCrossref(bindings));
             seen = crossref.seen();
-            matched = crossref.matched();
+            Map<String, PlenaryMember> matchedByQid = new HashMap<>(crossref.matchedByQid());
+            matched = crossref.matched() + matchByLabel(matchedByQid);
 
-            enrichBio(crossref.matchedByQid());
-            enrichParties(crossref.matchedByQid());
-            enrichWikipediaStats(crossref.matchedByQid());
+            enrichBio(matchedByQid);
+            enrichParties(matchedByQid);
+            enrichWikipediaStats(matchedByQid);
             run.setStatus("SUCCESS");
         } catch (Exception e) {
             log.error("wikidata cross-ref failed", e);
@@ -335,6 +352,96 @@ public class WikidataImporter {
         log.info("wikidata cross-ref: {}/{} MPs matched from {} Wikidata rows",
                 matched, mps.size(), seen);
         return new CrossrefResult(seen, matched, matchedByQid);
+    }
+
+    /**
+     * Fallback pass for members still without a QID (see LABEL_SPARQL_TEMPLATE). Adds confident
+     * matches to {@code matchedByQid} so the bio/party/pageview passes cover them too. Never fails
+     * the run: on any error the main cross-reference result stands as is.
+     */
+    private int matchByLabel(Map<String, PlenaryMember> matchedByQid) {
+        try {
+            List<PlenaryMember> unmatched = tx.execute(status -> memberRepo.findAll().stream()
+                    .filter(m -> m.getWikidataQid() == null && m.getFullName() != null
+                            && !m.getFullName().isBlank())
+                    .toList());
+            if (unmatched == null || unmatched.isEmpty()) return 0;
+            String values = unmatched.stream()
+                    .map(m -> "\"" + sparqlEscape(m.getFullName().trim()) + "\"@et")
+                    .distinct()
+                    .collect(Collectors.joining(" "));
+            JsonNode result = fetchSparql(String.format(LABEL_SPARQL_TEMPLATE, values)); // outside tx
+            if (result == null) return 0;
+            JsonNode bindings = result.path("results").path("bindings");
+
+            Map<String, JsonNode> firstRow = new LinkedHashMap<>();
+            Map<String, List<WikidataLabelMatcher.Dob>> dobs = new HashMap<>();
+            Map<String, String> labels = new HashMap<>();
+            Set<String> estonian = new HashSet<>();
+            for (JsonNode row : bindings) {
+                String qUri = row.path("person").path("value").asText(null);
+                String label = row.path("label").path("value").asText(null);
+                if (qUri == null || label == null) continue;
+                String qid = qUri.substring(qUri.lastIndexOf('/') + 1);
+                if (!isValidQid(qid)) continue;
+                firstRow.putIfAbsent(qid, row);
+                labels.putIfAbsent(qid, label);
+                List<WikidataLabelMatcher.Dob> list = dobs.computeIfAbsent(qid, k -> new ArrayList<>());
+                if (row.has("ee")) estonian.add(qid);
+                String dobRaw = row.path("dob").path("value").asText(null);
+                int prec = row.path("prec").path("value").asInt(0);
+                if (dobRaw != null && dobRaw.length() >= 10 && !dobRaw.startsWith("-")) {
+                    try {
+                        // Year-precision dates come as "1971-01-01T…"; month/day are padding.
+                        String raw = dobRaw.startsWith("+") ? dobRaw.substring(1) : dobRaw;
+                        WikidataLabelMatcher.Dob d =
+                                new WikidataLabelMatcher.Dob(LocalDate.parse(raw.substring(0, 10)), prec);
+                        if (!list.contains(d)) list.add(d);
+                    } catch (DateTimeParseException ignored) { /* skip bad dates */ }
+                }
+            }
+            List<WikidataLabelMatcher.Candidate> candidates = firstRow.keySet().stream()
+                    .map(q -> new WikidataLabelMatcher.Candidate(
+                            q, labels.get(q), dobs.getOrDefault(q, List.of()), estonian.contains(q)))
+                    .toList();
+            List<WikidataLabelMatcher.Mp> mps = unmatched.stream()
+                    .map(m -> new WikidataLabelMatcher.Mp(m.getId(), m.getFullName(), m.getDateOfBirth()))
+                    .toList();
+            Set<String> taken = tx.execute(status -> memberRepo.findAll().stream()
+                    .map(PlenaryMember::getWikidataQid).filter(q -> q != null)
+                    .collect(Collectors.toSet()));
+            Map<UUID, String> picks = WikidataLabelMatcher.match(mps, candidates, taken);
+            if (picks.isEmpty()) return 0;
+
+            Integer stamped = tx.execute(status -> {
+                int n = 0;
+                for (Map.Entry<UUID, String> e : picks.entrySet()) {
+                    PlenaryMember mp = memberRepo.findById(e.getKey()).orElse(null);
+                    if (mp == null || mp.getWikidataQid() != null) continue;
+                    String qid = e.getValue();
+                    JsonNode row = firstRow.get(qid);
+                    mp.setWikidataQid(qid);
+                    setUrlIfValid(row, "enwiki", mp::setWikipediaUrlEn);
+                    setUrlIfValid(row, "etwiki", mp::setWikipediaUrlEt);
+                    setUrlIfValid(row, "ruwiki", mp::setWikipediaUrlRu);
+                    mp.setUpdatedAt(Instant.now());
+                    memberRepo.save(mp);
+                    matchedByQid.put(qid, mp);
+                    log.info("wikidata label match: {} -> {}", mp.getFullName(), qid);
+                    n++;
+                }
+                return n;
+            });
+            log.info("wikidata label fallback: {} of {} unmatched members linked", stamped, unmatched.size());
+            return stamped == null ? 0 : stamped;
+        } catch (Exception e) {
+            log.warn("wikidata label fallback failed (main cross-ref kept): {}", e.getMessage());
+            return 0;
+        }
+    }
+
+    static String sparqlEscape(String s) {
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ");
     }
 
     /** Second pass over just the matched QIDs: attach education + prior offices from Wikidata. */
