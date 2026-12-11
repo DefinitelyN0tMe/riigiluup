@@ -240,6 +240,7 @@ public class WikidataImporter {
             seen = crossref.seen();
             Map<String, PlenaryMember> matchedByQid = new HashMap<>(crossref.matchedByQid());
             matched = crossref.matched() + matchByLabel(matchedByQid);
+            addPreviouslyLinked(matchedByQid);
 
             enrichBio(matchedByQid);
             enrichParties(matchedByQid);
@@ -438,6 +439,23 @@ public class WikidataImporter {
             log.warn("wikidata label fallback failed (main cross-ref kept): {}", e.getMessage());
             return 0;
         }
+    }
+
+    /**
+     * Members linked in an earlier run (label fallback, manual fix) are not returned by the P39
+     * query again. The party pass is a full replace of the wikidata source, so they must stay in
+     * the enrichment set or their party history is wiped every other run.
+     */
+    private void addPreviouslyLinked(Map<String, PlenaryMember> matchedByQid) {
+        List<PlenaryMember> linked = tx.execute(status -> memberRepo.findAll().stream()
+                .filter(m -> m.getWikidataQid() != null && isValidQid(m.getWikidataQid()))
+                .toList());
+        if (linked == null) return;
+        int added = 0;
+        for (PlenaryMember m : linked) {
+            if (matchedByQid.putIfAbsent(m.getWikidataQid(), m) == null) added++;
+        }
+        if (added > 0) log.info("wikidata: {} previously linked members kept in enrichment", added);
     }
 
     static String sparqlEscape(String s) {
