@@ -5,6 +5,7 @@ import com.riigiluup.ingestion.riigikogu.SpeechCountDto;
 import com.riigiluup.person.PlenaryMember;
 import com.riigiluup.person.PlenaryMemberRepository;
 import com.riigiluup.statistics.StatisticsService;
+import com.riigiluup.statistics.YearWindows;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -76,9 +77,14 @@ public class MemberActivityImporter {
 
         List<String> uuids = active.stream().map(PlenaryMember::getExternalId).toList();
         LocalDate today = LocalDate.now();
-        Map<String, SpeechCountDto> speechByUuid = client
-                .fetchSpeechCounts(uuids, StatisticsService.TERM_START, today).stream()
-                .collect(Collectors.toMap(SpeechCountDto::uuid, Function.identity(), (a, b) -> a));
+        // The source caps the range at one year, so sum the term per year window.
+        Map<String, SpeechCountDto> speechByUuid = new java.util.HashMap<>();
+        for (YearWindows.Window w : YearWindows.of(StatisticsService.TERM_START, today)) {
+            Map<String, SpeechCountDto> part = client.fetchSpeechCounts(uuids, w.from(), w.to()).stream()
+                    .collect(Collectors.toMap(SpeechCountDto::uuid, Function.identity(), (a, b) -> a));
+            part.forEach((uuid, c) -> speechByUuid.merge(uuid, c, (x, y) ->
+                    new SpeechCountDto(uuid, x.speeches() + y.speeches(), x.questions() + y.questions())));
+        }
 
         Instant now = Instant.now();
         int n = 0;

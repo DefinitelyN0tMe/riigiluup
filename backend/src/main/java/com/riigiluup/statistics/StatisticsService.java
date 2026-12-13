@@ -9,6 +9,10 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiFunction;
 
 @Slf4j
 @Service
@@ -21,6 +25,15 @@ public class StatisticsService {
     private final RiigikoguClient client;
     private final ParticipationCacheStore cacheStore;
 
+    /**
+     * Past year windows (see {@link YearWindows}) don't change, so each is fetched once per JVM.
+     * Bounded by members x windows x 2 endpoints (~1k small JSON nodes).
+     */
+    private final Map<String, JsonNode> closedWindows = new ConcurrentHashMap<>();
+
+    /** A window ending this many days before today is treated as closed (late corrections settle). */
+    static final int CLOSED_AFTER_DAYS = 7;
+
     @Cacheable(
             value = CacheConfig.CACHE_PARTICIPATION,
             key = "#memberUuid + ':' + #from + ':' + #to",
@@ -30,9 +43,11 @@ public class StatisticsService {
                 + memberUuid + "?startDate=" + from + "&endDate=" + to;
         ParticipationStats fresh = null;
         try {
-            JsonNode json = client.fetchParticipationStats(memberUuid, from, to);
-            int total = asInt(json, "sittings");
-            int attended = asInt(json, "participated");
+            Map<String, Integer> sum = sumOverWindows("participation", memberUuid, from, to,
+                    (f, t) -> client.fetchParticipationStats(memberUuid, f, t),
+                    "sittings", "participated");
+            int total = sum.get("sittings");
+            int attended = sum.get("participated");
             Double rate = ratio(attended, total);
             fresh = new ParticipationStats(
                     total, attended, rate,
@@ -65,13 +80,15 @@ public class StatisticsService {
         String url = "https://api.riigikogu.ee/api/statistics/votings/member/"
                 + memberUuid + "?startDate=" + from + "&endDate=" + to;
         try {
-            JsonNode json = client.fetchVotingStats(memberUuid, from, to);
-            int inFavor = asInt(json, "inFavor");
-            int against = asInt(json, "against");
-            int abstained = asInt(json, "abstained");
-            int neutral = asInt(json, "neutral");
-            int present = asInt(json, "present");
-            int absent = asInt(json, "absent");
+            Map<String, Integer> sum = sumOverWindows("voting", memberUuid, from, to,
+                    (f, t) -> client.fetchVotingStats(memberUuid, f, t),
+                    "inFavor", "against", "abstained", "neutral", "present", "absent");
+            int inFavor = sum.get("inFavor");
+            int against = sum.get("against");
+            int abstained = sum.get("abstained");
+            int neutral = sum.get("neutral");
+            int present = sum.get("present");
+            int absent = sum.get("absent");
             int participated = inFavor + against + abstained;
             int total = participated + neutral + present + absent;
             Double rate = ratio(participated, total);
@@ -86,6 +103,33 @@ public class StatisticsService {
             return new VotingStats(0, 0, null,
                     "Data currently unavailable from Riigikogu API", url);
         }
+    }
+
+    /**
+     * Fetches each year window of [from, to] and sums the given integer fields. Any failing window
+     * fails the whole call, so callers fall back exactly as before instead of showing a partial sum.
+     */
+    Map<String, Integer> sumOverWindows(String kind, String memberUuid, LocalDate from, LocalDate to,
+                                        BiFunction<LocalDate, LocalDate, JsonNode> fetch,
+                                        String... fields) {
+        Map<String, Integer> sum = new HashMap<>();
+        for (String f : fields) sum.put(f, 0);
+        LocalDate closedBefore = LocalDate.now().minusDays(CLOSED_AFTER_DAYS);
+        for (YearWindows.Window w : YearWindows.of(from, to)) {
+            JsonNode json;
+            if (w.to().isBefore(closedBefore)) {
+                String key = kind + "|" + memberUuid + "|" + w.from() + "|" + w.to();
+                json = closedWindows.get(key);
+                if (json == null) {
+                    json = fetch.apply(w.from(), w.to());
+                    if (json != null) closedWindows.put(key, json);
+                }
+            } else {
+                json = fetch.apply(w.from(), w.to());
+            }
+            for (String f : fields) sum.merge(f, asInt(json, f), Integer::sum);
+        }
+        return sum;
     }
 
     private static int asInt(JsonNode json, String key) {

@@ -48,12 +48,13 @@ class StatisticsServiceCacheTest {
         ParticipationStats b = svc.participation("m-1", FROM, TO);
         ParticipationStats c = svc.participation("m-1", FROM, TO);
 
-        assertThat(a.totalSittings()).isEqualTo(400);
-        assertThat(a.attended()).isEqualTo(383);
+        // FROM..TO spans 4 year windows (source limit), each answering 400/383, summed.
+        assertThat(a.totalSittings()).isEqualTo(1600);
+        assertThat(a.attended()).isEqualTo(1532);
         assertThat(a.participationRate()).isEqualTo(383.0 / 400.0);
         assertThat(b).isSameAs(a);
         assertThat(c).isSameAs(a);
-        assertThat(calls.get()).isEqualTo(1);
+        assertThat(calls.get()).isEqualTo(4);
     }
 
     private StatisticsService wrapWithCache(StatisticsService target) {

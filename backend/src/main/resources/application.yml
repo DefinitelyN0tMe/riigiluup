@@ -100,6 +100,8 @@ resilience4j:
         # a burst of requests for random file ids, open the breaker and stall every importer.
         ignoreExceptions:
           - org.springframework.web.client.HttpClientErrorException$NotFound
+        # Any other 4xx except 429 is a rejected request, not an outage (see ClientErrorBreakerIgnore).
+        ignoreExceptionPredicate: com.riigiluup.ingestion.riigikogu.ClientErrorBreakerIgnore
 
 riigiluup:
   cors:
