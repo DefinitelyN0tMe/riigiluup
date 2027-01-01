@@ -8,7 +8,7 @@ ENV VITE_API_BASE_URL=/api-proxy
 RUN npm run build
 
 # --- serve ---
-FROM nginx:1.28-alpine
+FROM nginx:1.31-alpine
 COPY --from=build /app/dist /usr/share/nginx/html
 # The UI dictionaries as plain files: the api renders crawler text for the static pages
 # (about, methodology, sources...) from them, in each language (?lng=ru / ?lng=en), so bots read
